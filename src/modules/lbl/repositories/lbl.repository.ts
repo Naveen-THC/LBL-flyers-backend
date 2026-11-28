@@ -1,5 +1,5 @@
 
-import { db } from "../../../config/firebase";
+import { db, storage } from "../../../config/firebase";
 import type {
   CreateLblInput,
   UpdateLblInput,
@@ -76,15 +76,44 @@ export const updateLblRecord = async (
 };
 
 
+
 export const deleteLblRecord = async (projectId: string) => {
   const projectRef = collection.doc(projectId);
 
-  const snapshot = await projectRef.get();
+  const projectSnapshot = await projectRef.get();
 
-  if (!snapshot.exists) {
+  if (!projectSnapshot.exists) {
     return false;
   }
 
+  // 1. Get all reference document metadata.
+  const documentsSnapshot = await projectRef
+    .collection("reference_documents")
+    .get();
+
+  // 2. Delete actual files from Firebase Storage.
+  for (const document of documentsSnapshot.docs) {
+    const documentData = document.data();
+
+    if (documentData.storagePath) {
+      await storage
+        .file(documentData.storagePath)
+        .delete({ ignoreNotFound: true });
+    }
+  }
+
+  // 3. Delete Firestore document metadata.
+  if (!documentsSnapshot.empty) {
+    const batch = db.batch();
+
+    documentsSnapshot.docs.forEach((document) => {
+      batch.delete(document.ref);
+    });
+
+    await batch.commit();
+  }
+
+  // 4. Delete the main project record.
   await projectRef.delete();
 
   return true;
