@@ -1,0 +1,1 @@
+export { openaiClient } from "./openai.client";
