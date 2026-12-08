@@ -1,7 +1,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { extractPdfText } from "./pdf-extraction.service";
+import { extractPdfText } from "../../services/extraction/pdf-extraction.service";
 
 async function testPdfExtraction() {
   try {

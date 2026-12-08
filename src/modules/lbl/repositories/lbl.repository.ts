@@ -27,7 +27,9 @@ export const createLblRecord = async (input: CreateLblInput) => {
   };
 };
 
-export const getLblRecord = async (projectId: string) => {
+export const getLblRecord = async (
+  projectId: string,
+): Promise<LblProjectRecord | null> => {
   const snapshot = await collection.doc(projectId).get();
 
   if (!snapshot.exists) {
@@ -37,7 +39,7 @@ export const getLblRecord = async (projectId: string) => {
   return {
     id: snapshot.id,
     ...snapshot.data(),
-  };
+  } as LblProjectRecord;
 };
 
 export const getAllLblRecords = async () => {
@@ -117,4 +119,17 @@ export const deleteLblRecord = async (projectId: string) => {
   await projectRef.delete();
 
   return true;
+};
+
+export type LblProjectRecord = {
+  id: string;
+  productName: string;
+  companyName: string;
+  therapeuticArea: string;
+  targetAudience: string[];
+  productDescription: string;
+  status: string;
+  referenceDocuments: string[];
+  createdAt: string;
+  updatedAt: string;
 };

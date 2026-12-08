@@ -148,3 +148,34 @@ export const deleteLblDocument = async (
 
   return true;
 };
+
+
+/**
+ * Download an existing LBL reference document as a Buffer.
+ * Used by the AI Content processing pipeline.
+ */
+export const downloadLblDocumentBuffer = async (
+  projectId: string,
+  documentId: string,
+): Promise<{
+  fileName: string;
+  fileType: string;
+  buffer: Buffer;
+} | null> => {
+  const document = await getLblDocument(projectId, documentId);
+
+  if (!document || !document.storagePath) {
+    return null;
+  }
+
+  const [buffer] = await storage
+    .file(document.storagePath)
+    .download();
+
+  return {
+    fileName: document.fileName,
+    fileType: document.fileType,
+    buffer,
+  };
+};
+
