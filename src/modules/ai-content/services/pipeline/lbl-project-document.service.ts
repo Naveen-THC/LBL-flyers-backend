@@ -1,13 +1,12 @@
-
 import {
   getLblRecord,
   getLblDocuments,
   downloadLblDocumentBuffer,
 } from "../../../lbl/repositories";
 
-import type {
-  DocumentProcessingInput,
-} from "./document-processing.service";
+import type { DocumentProcessingInput } from "./document-processing.service";
+
+import { AppError } from "../../../../shared/errors";
 
 // Supported document MIME types.
 const PDF_MIME_TYPE = "application/pdf";
@@ -24,9 +23,7 @@ type LblProjectInformation = {
   productDescription: string;
 };
 
-function getSupportedFileType(
-  mimeType: string,
-): "pdf" | "docx" {
+function getSupportedFileType(mimeType: string): "pdf" | "docx" {
   if (mimeType === PDF_MIME_TYPE) {
     return "pdf";
   }
@@ -35,7 +32,7 @@ function getSupportedFileType(
     return "docx";
   }
 
-  throw new Error(`Unsupported document type: ${mimeType}`);
+  throw new AppError(`Unsupported document type: ${mimeType}`, 415);
 }
 
 export async function loadLblProjectDocuments(
@@ -43,23 +40,19 @@ export async function loadLblProjectDocuments(
 ): Promise<DocumentProcessingInput> {
   // Step 1: Validate project ID.
   if (!projectId?.trim()) {
-    throw new Error("Project ID is required.");
+    throw new AppError("Project ID is required.", 400);
   }
 
-  // Step 2: Retrieve the existing LBL project.
   const project = await getLblRecord(projectId);
 
   if (!project) {
-    throw new Error("LBL project not found.");
+    throw new AppError("LBL project not found.", 404);
   }
 
-  // Step 3: Retrieve reference document metadata.
   const documents = await getLblDocuments(projectId);
 
   if (!documents || documents.length === 0) {
-    throw new Error(
-      "No reference documents found for this project.",
-    );
+    throw new AppError("No reference documents found for this project.", 422);
   }
 
   // Step 4: Prepare product information.
@@ -77,21 +70,22 @@ export async function loadLblProjectDocuments(
   for (const document of documents) {
     const fileType = getSupportedFileType(document.fileType);
 
-    const downloadedDocument =
-      await downloadLblDocumentBuffer(
-        projectId,
-        document.id,
-      );
+    const downloadedDocument = await downloadLblDocumentBuffer(
+      projectId,
+      document.id,
+    );
 
     if (!downloadedDocument) {
-      throw new Error(
+      throw new AppError(
         `Unable to download document: ${document.fileName}`,
+        502,
       );
     }
 
     if (!downloadedDocument.buffer?.length) {
-      throw new Error(
+      throw new AppError(
         `Downloaded document is empty: ${document.fileName}`,
+        422,
       );
     }
 

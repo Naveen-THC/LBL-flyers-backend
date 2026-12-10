@@ -19,7 +19,7 @@ const sourceReferenceSchema = z.object({
 });
 
 // Individual flyer content sections.
-const flyerSectionSchema = z.object({
+export const flyerSectionSchema = z.object({
   sectionType: z.enum([
     "product_overview",
     "composition",
@@ -64,4 +64,12 @@ export function validateFlyerContent(
   data: unknown,
 ): FlyerContent {
   return flyerContentSchema.parse(data);
+}
+
+export type FlyerSection = z.infer<typeof flyerSectionSchema>;
+
+export function validateFlyerSection(
+  data: unknown,
+): FlyerSection {
+  return flyerSectionSchema.parse(data);
 }
