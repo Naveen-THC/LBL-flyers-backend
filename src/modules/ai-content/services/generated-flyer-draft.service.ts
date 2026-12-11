@@ -31,6 +31,10 @@ import {
   getGeneratedFlyerDraftVersion,
 } from "../repositories/generated-flyer-draft-version.repository";
 
+import {
+  deleteAllGeneratedFlyerAssets,
+} from "../repositories/generated-flyer-asset.repository";
+
 async function ensureProjectExists(projectId: string): Promise<void> {
   if (!projectId?.trim()) {
     throw new AppError("Project ID is required.", 400);
@@ -131,6 +135,11 @@ export async function removeProjectFlyerDraft(
 ): Promise<void> {
   await getProjectFlyerDraft(projectId, draftId);
 
+  // Delete uploaded image files from Firebase Storage first.
+  await deleteAllGeneratedFlyerAssets(projectId, draftId);
+
+  // Delete the draft and its Firestore subcollections,
+  // including asset metadata and version history.
   const deleted = await deleteDraftRecord(projectId, draftId);
 
   if (!deleted) {

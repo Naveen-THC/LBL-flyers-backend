@@ -1,20 +1,27 @@
+
 export {
   documentAnalysisSchema,
   validateDocumentAnalysis,
 } from "./document-analysis.schema";
 
-export type { DocumentAnalysis } from "./document-analysis.schema";
+export type {
+  DocumentAnalysis,
+} from "./document-analysis.schema";
 
 export {
   flyerContentSchema,
   validateFlyerContent,
   flyerSectionSchema,
   validateFlyerSection,
+  omittedContentSchema,
+  contentFitSchema,
 } from "./flyer-content.schema";
 
 export type {
   FlyerContent,
   FlyerSection,
+  OmittedContent,
+  ContentFit,
 } from "./flyer-content.schema";
 
 export {
@@ -51,3 +58,16 @@ export {
 export type {
   FlyerDraftVersionParams,
 } from "./flyer-draft-version.schema";
+
+export {
+  assignFlyerAssetPageSchema,
+} from "./flyer-asset.schema";
+
+export type {
+  AssignFlyerAssetPageInput,
+} from "./flyer-asset.schema";
+
+export {
+  flyerAssetParamsSchema,
+} from "./flyer-asset-params.schema";
+

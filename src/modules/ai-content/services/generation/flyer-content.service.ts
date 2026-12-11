@@ -1,4 +1,6 @@
 
+import { AppError } from "../../../../shared/errors";
+
 import {
   FLYER_CONTENT_SYSTEM_PROMPT,
 } from "../../prompts";
@@ -6,57 +8,76 @@ import {
 import {
   validateFlyerContent,
   type FlyerContent,
-  type DocumentAnalysis,
 } from "../../schemas";
 
-// Input required to generate flyer content.
-export interface FlyerContentGenerationInput {
-  projectInformation: Record<string, unknown>;
-  analysis: DocumentAnalysis;
+export interface FlyerPageSettings {
+  pageCount: number;
+  pageFormat:
+    | "large_format"
+    | "presentation_folder"
+    | "a4"
+    | "us_letter"
+    | "a5"
+    | "half_page"
+    | "quarter_page"
+    | "postcard"
+    | "dl"
+    | "rackcard";
+  orientation: "portrait" | "landscape";
 }
 
-// Message structure for an AI provider.
+export interface FlyerContentGenerationInput {
+  projectInformation: Record<string, unknown>;
+  analysis: import("../../schemas").DocumentAnalysis;
+  pageSettings: FlyerPageSettings;
+}
+
 type GenerationMessage = {
   role: "system" | "user";
   content: string;
 };
 
-// Provider-independent generation function.
-// A mock function can be supplied during testing.
 export type GenerateFlyerContentResponse = (
   messages: GenerationMessage[],
 ) => Promise<string | null>;
 
-// Generate and validate flyer content.
 export async function generateFlyerContent(
   input: FlyerContentGenerationInput,
   generateResponse: GenerateFlyerContentResponse,
 ): Promise<FlyerContent> {
-
-  // Step 1: Validate input.
   if (
     !input.projectInformation ||
     typeof input.projectInformation !== "object" ||
     Array.isArray(input.projectInformation)
   ) {
-    throw new Error("Valid project information is required.");
+    throw new AppError("Valid project information is required.", 400);
   }
 
   if (!input.analysis) {
-    throw new Error("Document analysis is required.");
+    throw new AppError("Document analysis is required.", 400);
   }
 
-  // Step 2: Ensure human review is required.
   if (input.analysis.reviewRequired !== true) {
-    throw new Error(
+    throw new AppError(
       "Document analysis must require human review.",
+      400,
     );
   }
 
-  // Step 3: Prepare information for content generation.
+  if (
+    !input.pageSettings ||
+    !Number.isInteger(input.pageSettings.pageCount) ||
+    input.pageSettings.pageCount < 2 ||
+    input.pageSettings.pageCount > 20 ||
+    input.pageSettings.pageCount % 2 !== 0
+  ) {
+    throw new AppError("Valid even flyer page settings are required.", 400);
+  }
+
   const userInput = {
     projectInformation: input.projectInformation,
     documentAnalysis: input.analysis,
+    pageSettings: input.pageSettings,
   };
 
   const messages: GenerationMessage[] = [
@@ -70,26 +91,55 @@ export async function generateFlyerContent(
     },
   ];
 
-  // Step 4: Request generated content.
-  const responseContent = await generateResponse(messages);
+  let responseContent: string | null;
+
+  try {
+    responseContent = await generateResponse(messages);
+  } catch {
+    throw new AppError("AI content generation provider request failed.", 502);
+  }
 
   if (!responseContent?.trim()) {
-    throw new Error(
+    throw new AppError(
       "Content generation returned an empty response.",
+      502,
     );
   }
 
-  // Step 5: Parse JSON response.
   let parsedResponse: unknown;
 
   try {
     parsedResponse = JSON.parse(responseContent);
   } catch {
-    throw new Error(
+    throw new AppError(
       "Content generation returned invalid JSON.",
+      502,
     );
   }
 
-  // Step 6: Validate generated flyer content.
-  return validateFlyerContent(parsedResponse);
+  let flyerContent: FlyerContent;
+
+  try {
+    flyerContent = validateFlyerContent(parsedResponse);
+  } catch {
+    throw new AppError(
+      "AI returned flyer content that does not match the required page-aware structure.",
+      502,
+    );
+  }
+
+  const generatedSettings = flyerContent.pageSettings;
+
+  if (
+    generatedSettings.pageCount !== input.pageSettings.pageCount ||
+    generatedSettings.pageFormat !== input.pageSettings.pageFormat ||
+    generatedSettings.orientation !== input.pageSettings.orientation
+  ) {
+    throw new AppError(
+      "AI changed the page settings selected for this project.",
+      502,
+    );
+  }
+
+  return flyerContent;
 }

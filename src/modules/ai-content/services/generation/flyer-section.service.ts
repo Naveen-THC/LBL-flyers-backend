@@ -34,17 +34,11 @@ export async function regenerateFlyerSection(
     typeof input.projectInformation !== "object" ||
     Array.isArray(input.projectInformation)
   ) {
-    throw new AppError(
-      "Valid project information is required.",
-      400,
-    );
+    throw new AppError("Valid project information is required.", 400);
   }
 
   if (!input.analysis) {
-    throw new AppError(
-      "Document analysis is required.",
-      400,
-    );
+    throw new AppError("Document analysis is required.", 400);
   }
 
   if (input.analysis.reviewRequired !== true) {
@@ -55,9 +49,40 @@ export async function regenerateFlyerSection(
   }
 
   if (!input.currentSection) {
+    throw new AppError("A flyer section is required.", 400);
+  }
+
+  // Validate the original section before sending it to the provider.
+  let currentSection: FlyerSection;
+
+  try {
+    currentSection = validateFlyerSection(input.currentSection);
+  } catch {
     throw new AppError(
-      "A flyer section is required.",
+      "The existing section is incompatible with the current page-aware content structure. Please regenerate the flyer content.",
+      409,
+    );
+  }
+
+  const projectPageSettings = input.projectInformation.pageSettings as
+    | { pageCount?: number }
+    | undefined;
+
+  if (
+    !projectPageSettings ||
+    !Number.isInteger(projectPageSettings.pageCount) ||
+    projectPageSettings.pageCount! < 2
+  ) {
+    throw new AppError(
+      "Valid project page settings are required for section regeneration.",
       400,
+    );
+  }
+
+  if (currentSection.pageNumber > projectPageSettings.pageCount!) {
+    throw new AppError(
+      "The existing section page number exceeds the project's selected page count.",
+      409,
     );
   }
 
@@ -71,8 +96,13 @@ export async function regenerateFlyerSection(
       content: JSON.stringify({
         projectInformation: input.projectInformation,
         documentAnalysis: input.analysis,
-        currentSection: input.currentSection,
+        currentSection,
         instruction: input.instruction?.trim() || null,
+        rules: {
+          preserveSectionType: true,
+          preservePageNumber: true,
+          selectedPageCount: projectPageSettings.pageCount,
+        },
       }),
     },
   ];
@@ -117,12 +147,25 @@ export async function regenerateFlyerSection(
     );
   }
 
-  if (
-    regeneratedSection.sectionType !==
-    input.currentSection.sectionType
-  ) {
+  if (regeneratedSection.sectionType !== currentSection.sectionType) {
     throw new AppError(
       "Regenerated section type must match the original section type.",
+      502,
+    );
+  }
+
+  if (regeneratedSection.pageNumber !== currentSection.pageNumber) {
+    throw new AppError(
+      "Regenerated section must remain on its original page.",
+      502,
+    );
+  }
+
+  if (
+    regeneratedSection.pageNumber > projectPageSettings.pageCount!
+  ) {
+    throw new AppError(
+      "Regenerated section page number exceeds the selected page count.",
       502,
     );
   }

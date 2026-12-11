@@ -1,11 +1,31 @@
 
 import { db, storage } from "../../../config/firebase";
+
 import type {
   CreateLblInput,
   UpdateLblInput,
+  PageSettings,
+} from "../schemas/create-lbl.schema";
+
+import {
+  DEFAULT_PAGE_SETTINGS,
 } from "../schemas/create-lbl.schema";
 
 const collection = db.collection("lbl_projects");
+
+export type LblProjectRecord = {
+  id: string;
+  productName: string;
+  companyName: string;
+  therapeuticArea: string;
+  targetAudience: string[];
+  productDescription: string;
+  pageSettings: PageSettings;
+  status: string;
+  referenceDocuments: string[];
+  createdAt: string;
+  updatedAt: string;
+};
 
 export const createLblRecord = async (input: CreateLblInput) => {
   const projectRef = collection.doc();
@@ -13,6 +33,7 @@ export const createLblRecord = async (input: CreateLblInput) => {
 
   const project = {
     ...input,
+    pageSettings: input.pageSettings ?? DEFAULT_PAGE_SETTINGS,
     status: "draft",
     referenceDocuments: [],
     createdAt: now,
@@ -28,7 +49,7 @@ export const createLblRecord = async (input: CreateLblInput) => {
 };
 
 export const getLblRecord = async (
-  projectId: string,
+  projectId: string
 ): Promise<LblProjectRecord | null> => {
   const snapshot = await collection.doc(projectId).get();
 
@@ -36,27 +57,35 @@ export const getLblRecord = async (
     return null;
   }
 
+  const data = snapshot.data()!;
+
   return {
     id: snapshot.id,
-    ...snapshot.data(),
+    ...data,
+    pageSettings: data.pageSettings ?? DEFAULT_PAGE_SETTINGS,
   } as LblProjectRecord;
 };
 
-export const getAllLblRecords = async () => {
+export const getAllLblRecords = async (): Promise<LblProjectRecord[]> => {
   const snapshot = await collection
     .orderBy("createdAt", "desc")
     .get();
 
-  return snapshot.docs.map((document) => ({
-    id: document.id,
-    ...document.data(),
-  }));
+  return snapshot.docs.map((document) => {
+    const data = document.data();
+
+    return {
+      id: document.id,
+      ...data,
+      pageSettings: data.pageSettings ?? DEFAULT_PAGE_SETTINGS,
+    } as LblProjectRecord;
+  });
 };
 
 export const updateLblRecord = async (
   projectId: string,
   input: UpdateLblInput
-) => {
+): Promise<LblProjectRecord | null> => {
   const projectRef = collection.doc(projectId);
   const snapshot = await projectRef.get();
 
@@ -69,15 +98,8 @@ export const updateLblRecord = async (
     updatedAt: new Date().toISOString(),
   });
 
-  const updatedSnapshot = await projectRef.get();
-
-  return {
-    id: updatedSnapshot.id,
-    ...updatedSnapshot.data(),
-  };
+  return getLblRecord(projectId);
 };
-
-
 
 export const deleteLblRecord = async (projectId: string) => {
   const projectRef = collection.doc(projectId);
@@ -88,12 +110,11 @@ export const deleteLblRecord = async (projectId: string) => {
     return false;
   }
 
-  // 1. Get all reference document metadata.
+  // Delete reference document metadata and uploaded files.
   const documentsSnapshot = await projectRef
     .collection("reference_documents")
     .get();
 
-  // 2. Delete actual files from Firebase Storage.
   for (const document of documentsSnapshot.docs) {
     const documentData = document.data();
 
@@ -104,7 +125,6 @@ export const deleteLblRecord = async (projectId: string) => {
     }
   }
 
-  // 3. Delete Firestore document metadata.
   if (!documentsSnapshot.empty) {
     const batch = db.batch();
 
@@ -115,21 +135,7 @@ export const deleteLblRecord = async (projectId: string) => {
     await batch.commit();
   }
 
-  // 4. Delete the main project record.
   await projectRef.delete();
 
   return true;
-};
-
-export type LblProjectRecord = {
-  id: string;
-  productName: string;
-  companyName: string;
-  therapeuticArea: string;
-  targetAudience: string[];
-  productDescription: string;
-  status: string;
-  referenceDocuments: string[];
-  createdAt: string;
-  updatedAt: string;
 };

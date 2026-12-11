@@ -35,9 +35,26 @@ export interface DocumentProcessingResult {
   documents: ProcessedDocument[];
 }
 
+export interface FlyerProjectPageSettings {
+  pageCount: number;
+  pageFormat:
+    | "large_format"
+    | "presentation_folder"
+    | "a4"
+    | "us_letter"
+    | "a5"
+    | "half_page"
+    | "quarter_page"
+    | "postcard"
+    | "dl"
+    | "rackcard";
+  orientation: "portrait" | "landscape";
+}
+
 export interface DocumentProcessingInput {
   projectInformation: Record<string, unknown>;
   documents: UploadedDocument[];
+  pageSettings?: FlyerProjectPageSettings;
 }
 
 // Allows tests to supply a mock analysis function.

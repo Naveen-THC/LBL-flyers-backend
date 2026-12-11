@@ -4,6 +4,7 @@ import {
   type AnalyzeDocumentsFunction,
   type DocumentProcessingInput,
   type DocumentProcessingResult,
+  type FlyerProjectPageSettings,
 } from "./document-processing.service";
 
 import {
@@ -25,23 +26,23 @@ export type LoadProjectDocumentsFunction = (
 
 export interface FlyerGenerationPipelineInput {
   projectId: string;
-
-  // Injected analysis function. Use a mock until the AI provider
-  // is approved and configured by the company.
   analyzeDocuments: AnalyzeDocumentsFunction;
-
-  // Injected content-generation function.
   generateResponse: GenerateFlyerContentResponse;
-
-  // Optional loader injection for testing.
   loadProjectDocuments?: LoadProjectDocumentsFunction;
 }
 
 export interface FlyerGenerationPipelineResult
   extends DocumentProcessingResult {
   projectId: string;
+  pageSettings: FlyerProjectPageSettings;
   flyerContent: FlyerContent;
 }
+
+const DEFAULT_PAGE_SETTINGS: FlyerProjectPageSettings = {
+  pageCount: 2,
+  pageFormat: "a4",
+  orientation: "portrait",
+};
 
 export async function generateLblFlyerContent(
   input: FlyerGenerationPipelineInput,
@@ -58,31 +59,31 @@ export async function generateLblFlyerContent(
     throw new Error("Flyer content generation function is required.");
   }
 
-  // Step 1: Load project information and reference documents.
   const loadDocuments =
     input.loadProjectDocuments ?? loadLblProjectDocuments;
 
   const projectInput = await loadDocuments(input.projectId);
 
-  // Step 2: Extract documents and analyse their contents.
   const processingResult = await processProjectDocuments(
     projectInput,
     input.analyzeDocuments,
   );
 
-  // Step 3: Generate flyer content from project information
-  // and the validated document analysis.
+  const pageSettings =
+    projectInput.pageSettings ?? DEFAULT_PAGE_SETTINGS;
+
   const flyerContent = await generateFlyerContent(
     {
       projectInformation: projectInput.projectInformation,
       analysis: processingResult.analysis,
+      pageSettings,
     },
     input.generateResponse,
   );
 
-  // Step 4: Return the complete result.
   return {
     projectId: input.projectId,
+    pageSettings,
     analysis: processingResult.analysis,
     documents: processingResult.documents,
     flyerContent,

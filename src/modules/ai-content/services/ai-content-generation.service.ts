@@ -1,3 +1,4 @@
+
 import { AppError } from "../../../shared/errors";
 
 import {
@@ -5,24 +6,35 @@ import {
   type FlyerGenerationPipelineResult,
 } from "./pipeline/flyer-generation-pipeline.service";
 
-import { saveGeneratedFlyerDraft } from "./generated-flyer-draft.service";
-
-import type { AnalyzeDocumentsFunction } from "./pipeline/document-processing.service";
-
-import type { GenerateFlyerContentResponse } from "./generation/flyer-content.service";
-
-import type { GeneratedFlyerDraftRecord } from "../repositories/generated-flyer-draft.repository";
-
-import { getLblRecord } from "../../lbl/repositories/lbl.repository";
-
-import { regenerateFlyerSection } from "./generation/flyer-section.service";
-
 import {
+  saveGeneratedFlyerDraft,
   getProjectFlyerDraft,
   editProjectFlyerDraft,
 } from "./generated-flyer-draft.service";
 
-import type { RegenerateFlyerSectionBody } from "../schemas/regenerate-flyer-section.schema";
+import type {
+  AnalyzeDocumentsFunction,
+} from "./pipeline/document-processing.service";
+
+import type {
+  GenerateFlyerContentResponse,
+} from "./generation/flyer-content.service";
+
+import type {
+  GeneratedFlyerDraftRecord,
+} from "../repositories/generated-flyer-draft.repository";
+
+import {
+  getLblRecord,
+} from "../../lbl/repositories/lbl.repository";
+
+import {
+  regenerateFlyerSection,
+} from "./generation/flyer-section.service";
+
+import type {
+  RegenerateFlyerSectionBody,
+} from "../schemas/regenerate-flyer-section.schema";
 
 export interface AIContentProvider {
   analyzeDocuments: AnalyzeDocumentsFunction;
@@ -31,7 +43,9 @@ export interface AIContentProvider {
 
 let activeProvider: AIContentProvider | null = null;
 
-export function configureAIContentProvider(provider: AIContentProvider): void {
+export function configureAIContentProvider(
+  provider: AIContentProvider,
+): void {
   if (
     typeof provider.analyzeDocuments !== "function" ||
     typeof provider.generateResponse !== "function"
@@ -42,9 +56,10 @@ export function configureAIContentProvider(provider: AIContentProvider): void {
   activeProvider = provider;
 }
 
-export type SavedFlyerGenerationResult = FlyerGenerationPipelineResult & {
-  draft: GeneratedFlyerDraftRecord;
-};
+export type SavedFlyerGenerationResult =
+  FlyerGenerationPipelineResult & {
+    draft: GeneratedFlyerDraftRecord;
+  };
 
 export async function generateFlyerForProject(
   projectId: string,
@@ -63,7 +78,9 @@ export async function generateFlyerForProject(
   }
 
   // Safely execute document analysis.
-  const safeAnalyzeDocuments: AnalyzeDocumentsFunction = async (...args) => {
+  const safeAnalyzeDocuments: AnalyzeDocumentsFunction = async (
+    ...args
+  ) => {
     try {
       return await provider.analyzeDocuments(...args);
     } catch (error) {
@@ -71,7 +88,10 @@ export async function generateFlyerForProject(
         throw error;
       }
 
-      throw new AppError("Document analysis provider request failed.", 502);
+      throw new AppError(
+        "Document analysis provider request failed.",
+        502,
+      );
     }
   };
 
@@ -86,7 +106,10 @@ export async function generateFlyerForProject(
         throw error;
       }
 
-      throw new AppError("AI content generation provider request failed.", 502);
+      throw new AppError(
+        "AI content generation provider request failed.",
+        502,
+      );
     }
   };
 
@@ -115,6 +138,17 @@ export async function regenerateSavedFlyerSection(
   sectionIndex: number,
   input: RegenerateFlyerSectionBody,
 ) {
+  if (!projectId?.trim() || !draftId?.trim()) {
+    throw new AppError(
+      "Project ID and draft ID are required.",
+      400,
+    );
+  }
+
+  if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
+    throw new AppError("Invalid section index.", 400);
+  }
+
   const provider = activeProvider;
 
   if (!provider) {
@@ -123,9 +157,6 @@ export async function regenerateSavedFlyerSection(
       503,
     );
   }
-  if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
-    throw new AppError("Invalid section index.", 400);
-  }
 
   const project = await getLblRecord(projectId);
 
@@ -133,12 +164,50 @@ export async function regenerateSavedFlyerSection(
     throw new AppError("LBL project not found.", 404);
   }
 
-  const existingDraft = await getProjectFlyerDraft(projectId, draftId);
+  const existingDraft = await getProjectFlyerDraft(
+    projectId,
+    draftId,
+  );
 
-  const currentSection = existingDraft.flyerContent.sections[sectionIndex];
+  if (
+    !existingDraft.flyerContent ||
+    !Array.isArray(existingDraft.flyerContent.sections)
+  ) {
+    throw new AppError(
+      "The saved flyer draft has an invalid content structure.",
+      409,
+    );
+  }
+
+  const currentSection =
+    existingDraft.flyerContent.sections[sectionIndex];
 
   if (!currentSection) {
     throw new AppError("Flyer section not found.", 404);
+  }
+
+  const pageSettings = project.pageSettings;
+
+  if (!pageSettings) {
+    throw new AppError(
+      "Project page settings are missing. Please update the LBL project.",
+      409,
+    );
+  }
+
+  // Ensure the saved draft and current project use the same page settings.
+  const draftPageSettings = existingDraft.flyerContent.pageSettings;
+
+  if (
+    !draftPageSettings ||
+    draftPageSettings.pageCount !== pageSettings.pageCount ||
+    draftPageSettings.pageFormat !== pageSettings.pageFormat ||
+    draftPageSettings.orientation !== pageSettings.orientation
+  ) {
+    throw new AppError(
+      "The saved draft uses different page settings from the current project. Regenerate the flyer content before regenerating individual sections.",
+      409,
+    );
   }
 
   const projectInformation: Record<string, unknown> = {
@@ -147,6 +216,7 @@ export async function regenerateSavedFlyerSection(
     therapeuticArea: project.therapeuticArea,
     targetAudience: project.targetAudience,
     productDescription: project.productDescription,
+    pageSettings,
   };
 
   const regeneratedSection = await regenerateFlyerSection(
@@ -159,11 +229,19 @@ export async function regenerateSavedFlyerSection(
     provider.generateResponse,
   );
 
-  const updatedSections = [...existingDraft.flyerContent.sections];
+  const updatedSections = [
+    ...existingDraft.flyerContent.sections,
+  ];
 
   updatedSections[sectionIndex] = regeneratedSection;
 
-  return editProjectFlyerDraft(projectId, draftId, {
-    sections: updatedSections,
-  });
+  // The draft service validates the complete flyer content
+  // and creates a version snapshot before saving the update.
+  return editProjectFlyerDraft(
+    projectId,
+    draftId,
+    {
+      sections: updatedSections,
+    },
+  );
 }

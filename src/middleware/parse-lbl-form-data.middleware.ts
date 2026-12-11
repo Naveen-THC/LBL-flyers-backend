@@ -8,23 +8,37 @@ export const parseLblFormData = (
   next: NextFunction
 ): void => {
   try {
-    const targetAudience = req.body.targetAudience;
+    const { targetAudience, pageSettings } = req.body;
 
     if (typeof targetAudience === "string") {
-      const parsed = JSON.parse(targetAudience);
+      const parsedTargetAudience = JSON.parse(targetAudience);
 
-      if (!Array.isArray(parsed)) {
+      if (!Array.isArray(parsedTargetAudience)) {
         throw new Error("Target audience must be an array.");
       }
 
-      req.body.targetAudience = parsed;
+      req.body.targetAudience = parsedTargetAudience;
+    }
+
+    if (typeof pageSettings === "string") {
+      const parsedPageSettings = JSON.parse(pageSettings);
+
+      if (
+        typeof parsedPageSettings !== "object" ||
+        parsedPageSettings === null ||
+        Array.isArray(parsedPageSettings)
+      ) {
+        throw new Error("Page settings must be an object.");
+      }
+
+      req.body.pageSettings = parsedPageSettings;
     }
 
     next();
   } catch {
     next(
       new AppError(
-        'Invalid targetAudience. Send it as ["Doctors","Patients"].',
+        "Invalid form data. Check targetAudience and pageSettings.",
         400
       )
     );

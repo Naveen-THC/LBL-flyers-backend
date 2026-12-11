@@ -1,20 +1,28 @@
+
 import {
   getLblRecord,
   getLblDocuments,
   downloadLblDocumentBuffer,
 } from "../../../lbl/repositories";
 
-import type { DocumentProcessingInput } from "./document-processing.service";
+import type {
+  DocumentProcessingInput,
+  FlyerProjectPageSettings,
+} from "./document-processing.service";
 
 import { AppError } from "../../../../shared/errors";
 
-// Supported document MIME types.
 const PDF_MIME_TYPE = "application/pdf";
 
 const DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-// Use a type alias for compatibility with Record<string, unknown>.
+const DEFAULT_PAGE_SETTINGS: FlyerProjectPageSettings = {
+  pageCount: 2,
+  pageFormat: "a4",
+  orientation: "portrait",
+};
+
 type LblProjectInformation = {
   productName: string;
   companyName: string;
@@ -24,21 +32,64 @@ type LblProjectInformation = {
 };
 
 function getSupportedFileType(mimeType: string): "pdf" | "docx" {
-  if (mimeType === PDF_MIME_TYPE) {
-    return "pdf";
-  }
-
-  if (mimeType === DOCX_MIME_TYPE) {
-    return "docx";
-  }
+  if (mimeType === PDF_MIME_TYPE) return "pdf";
+  if (mimeType === DOCX_MIME_TYPE) return "docx";
 
   throw new AppError(`Unsupported document type: ${mimeType}`, 415);
+}
+
+function getPageSettings(
+  settings: unknown,
+): FlyerProjectPageSettings {
+  if (!settings || typeof settings !== "object") {
+    return DEFAULT_PAGE_SETTINGS;
+  }
+
+  const value = settings as Record<string, unknown>;
+
+  const pageCount = value.pageCount;
+  const pageFormat = value.pageFormat;
+  const orientation = value.orientation;
+
+  const validFormats = [
+    "large_format",
+    "presentation_folder",
+    "a4",
+    "us_letter",
+    "a5",
+    "half_page",
+    "quarter_page",
+    "postcard",
+    "dl",
+    "rackcard",
+  ];
+
+  if (
+    typeof pageCount !== "number" ||
+    !Number.isInteger(pageCount) ||
+    pageCount < 2 ||
+    pageCount > 20 ||
+    pageCount % 2 !== 0 ||
+    typeof pageFormat !== "string" ||
+    !validFormats.includes(pageFormat) ||
+    (orientation !== "portrait" && orientation !== "landscape")
+  ) {
+    throw new AppError(
+      "The LBL project contains invalid page settings. Please update the project settings.",
+      422,
+    );
+  }
+
+  return {
+    pageCount,
+    pageFormat: pageFormat as FlyerProjectPageSettings["pageFormat"],
+    orientation,
+  };
 }
 
 export async function loadLblProjectDocuments(
   projectId: string,
 ): Promise<DocumentProcessingInput> {
-  // Step 1: Validate project ID.
   if (!projectId?.trim()) {
     throw new AppError("Project ID is required.", 400);
   }
@@ -52,10 +103,12 @@ export async function loadLblProjectDocuments(
   const documents = await getLblDocuments(projectId);
 
   if (!documents || documents.length === 0) {
-    throw new AppError("No reference documents found for this project.", 422);
+    throw new AppError(
+      "No reference documents found for this project.",
+      422,
+    );
   }
 
-  // Step 4: Prepare product information.
   const projectInformation: LblProjectInformation = {
     productName: project.productName,
     companyName: project.companyName,
@@ -64,7 +117,6 @@ export async function loadLblProjectDocuments(
     productDescription: project.productDescription,
   };
 
-  // Step 5: Download reference documents.
   const uploadedDocuments: DocumentProcessingInput["documents"] = [];
 
   for (const document of documents) {
@@ -96,9 +148,13 @@ export async function loadLblProjectDocuments(
     });
   }
 
-  // Step 6: Return project information and documents.
   return {
     projectInformation,
     documents: uploadedDocuments,
+    pageSettings: getPageSettings(
+      (project as typeof project & {
+        pageSettings?: unknown;
+      }).pageSettings,
+    ),
   };
 }
