@@ -1,24 +1,23 @@
 
-import dotenv from "dotenv";
 import app from "./app";
+import { env } from "./config";
 
-dotenv.config();
+const startServer = (): void => {
+  const server = app.listen(env.PORT, () => {
+    console.log("------------------------------------");
+    console.log("LBL Pharmacy Backend");
+    console.log(`Environment: ${env.NODE_ENV}`);
+    console.log(`Server running on port ${env.PORT}`);
+    console.log(
+      `Health: http://localhost:${env.PORT}/api/health`
+    );
+    console.log("------------------------------------");
+  });
 
-const PORT = process.env.PORT || 5000;
-
-const startServer = async (): Promise<void> => {
-  try {
-    app.listen(PORT, () => {
-      console.log("------------------------------------");
-      console.log("LBL Pharmacy Backend");
-      console.log(`Server running on port ${PORT}`);
-      console.log(`Health: http://localhost:${PORT}/api/health`);
-      console.log("------------------------------------");
-    });
-  } catch (error) {
-    console.error("Failed to start server:", error);
+  server.on("error", (error) => {
+    console.error("Server startup error:", error);
     process.exit(1);
-  }
+  });
 };
 
-void startServer();
+startServer();
