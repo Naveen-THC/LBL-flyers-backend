@@ -20,18 +20,57 @@ export interface AnalyzeFlyerContentInput {
 function normalizeText(value: string): string {
   return value
     .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function getSimilarity(first: string, second: string): number {
+  const firstWords = new Set(normalizeText(first).split(" ").filter(Boolean));
+  const secondWords = new Set(normalizeText(second).split(" ").filter(Boolean));
+
+  if (firstWords.size === 0 || secondWords.size === 0) {
+    return 0;
+  }
+
+  const intersection = [...firstWords].filter((word) =>
+    secondWords.has(word),
+  ).length;
+
+  const union = new Set([...firstWords, ...secondWords]).size;
+
+  return intersection / union;
+}
+
+function fieldAppearsInFlyer(
+  field: string,
+  flyerText: string,
+): boolean {
+  const normalizedField = normalizeText(field);
+
+  if (!normalizedField) {
+    return false;
+  }
+
+  if (flyerText.includes(normalizedField)) {
+    return true;
+  }
+
+  const fieldWords = normalizedField
+    .split(" ")
+    .filter((word) => word.length > 2);
+
+  return (
+    fieldWords.length > 0 &&
+    fieldWords.every((word) => flyerText.includes(word))
+  );
 }
 
 export function analyzeFlyerContent(
   input: AnalyzeFlyerContentInput,
 ): ContentAnalysisReport {
   if (!input.projectId?.trim() || !input.draftId?.trim()) {
-    throw new AppError(
-      "Project ID and draft ID are required.",
-      400,
-    );
+    throw new AppError("Project ID and draft ID are required.", 400);
   }
 
   if (!input.flyerContent || !input.documentAnalysis) {
@@ -42,89 +81,145 @@ export function analyzeFlyerContent(
   }
 
   const issues: ContentAnalysisIssue[] = [];
+  const sections = input.flyerContent.sections;
 
-  // Check for repeated section content.
-  const seenContent = new Map<string, string>();
+  // Combine flyer content for source relevance checks.
+  const flyerText = normalizeText(
+    [
+      input.flyerContent.productName,
+      input.flyerContent.headline,
+      input.flyerContent.subheadline,
+      ...sections.map(
+        (section) => `${section.heading} ${section.content}`,
+      ),
+    ].join(" "),
+  );
 
-  for (const section of input.flyerContent.sections) {
+  // Check for exact and highly similar repeated sections.
+  const checkedSections: Array<{
+    heading: string;
+    content: string;
+  }> = [];
+
+  for (const section of sections) {
     const normalizedContent = normalizeText(section.content);
 
-    const previousHeading = seenContent.get(normalizedContent);
+    const duplicate = checkedSections.find((previous) => {
+      const previousContent = normalizeText(previous.content);
 
-    if (previousHeading) {
+      return (
+        normalizedContent === previousContent ||
+        (
+          normalizedContent.split(" ").length >= 5 &&
+          previousContent.split(" ").length >= 5 &&
+          getSimilarity(normalizedContent, previousContent) >= 0.85
+        )
+      );
+    });
+
+    if (duplicate) {
       issues.push({
         code: "DUPLICATE_CONTENT",
         severity: "warning",
-        message: `Content in "${section.heading}" appears to repeat "${previousHeading}".`,
+        message:
+          `The section "${section.heading}" contains content similar to "${duplicate.heading}".`,
         affectedSection: section.heading,
         recommendation:
-          "Review both sections and remove unnecessary repetition.",
+          "Review both sections and remove unnecessary repetition while preserving important product information.",
       });
-    } else {
-      seenContent.set(normalizedContent, section.heading);
     }
+
+    checkedSections.push({
+      heading: section.heading,
+      content: section.content,
+    });
   }
 
-  // Check whether safety information is present.
-  const hasSafetyInformation =
-    input.flyerContent.sections.some(
-      (section) =>
-        section.sectionType === "safety_information",
-    );
+  // Check whether a dedicated safety information section exists.
+  const hasSafetyInformation = sections.some(
+    (section) => section.sectionType === "safety_information",
+  );
 
   if (!hasSafetyInformation) {
     issues.push({
       code: "MISSING_SAFETY_INFORMATION",
       severity: "critical",
-      message:
-        "No dedicated safety information section was found.",
+      message: "No dedicated safety information section was found.",
       affectedSection: null,
       recommendation:
-        "Review the source documents and include applicable safety information before approval.",
+        "Review the approved product documents and include applicable safety information before approval.",
     });
   }
 
-  // Report unresolved source conflicts.
+  // Report unresolved source conflicts only when their field
+  // appears relevant to the generated flyer.
   for (const conflict of input.documentAnalysis.conflicts) {
+    if (!fieldAppearsInFlyer(conflict.field, flyerText)) {
+      continue;
+    }
+
     issues.push({
       code: "SOURCE_CONFLICT",
       severity: "critical",
       message:
-        `Conflicting source information was found for "${conflict.field}".`,
+        `The source documents contain conflicting information for "${conflict.field}", which appears relevant to the flyer.`,
       affectedSection: null,
       recommendation:
-        "Ask an authorized reviewer to resolve the conflict using the original source documents.",
+        "Ask an authorized reviewer to resolve the conflicting source information before approving the affected content.",
     });
   }
 
-  // Report uncertain source information.
+  // Report uncertain information when its description or
+  // supporting text is relevant to the flyer.
   for (const uncertain of input.documentAnalysis.uncertainInformation) {
+    const description = normalizeText(uncertain.description);
+    const supportingText = normalizeText(
+      uncertain.supportingText ?? "",
+    );
+
+    const isRelevant =
+      (description.length >= 5 && flyerText.includes(description)) ||
+      (
+        supportingText.length >= 10 &&
+        flyerText.includes(supportingText)
+      );
+
+    if (!isRelevant) {
+      continue;
+    }
+
     issues.push({
       code: "UNCERTAIN_SOURCE_INFORMATION",
       severity: "warning",
       message: uncertain.description,
       affectedSection: null,
       recommendation:
-        "Verify this information against the original source document before using it.",
+        "Verify this information against the original source document before approving the related content.",
     });
   }
 
-  // Report information identified as missing during document analysis.
+  // Report information missing from the source analysis.
+  // This is a warning for human review, not proof that the
+  // generated flyer contains incorrect information.
   for (const missing of input.documentAnalysis.missingInformation) {
     issues.push({
       code: "MISSING_SOURCE_INFORMATION",
       severity: "warning",
-      message: `Source analysis identified missing information: ${missing}`,
+      message:
+        `The source document analysis identified missing information: ${missing}`,
       affectedSection: null,
       recommendation:
-        "Check whether this information is required and obtain an approved source before adding it.",
+        "Check whether this information is required for the flyer. Obtain an approved source before adding it.",
     });
   }
 
   const report = {
     projectId: input.projectId,
     draftId: input.draftId,
-    status: issues.length > 0 ? "needs_review" as const : "passed" as const,
+    status:
+      issues.length > 0
+        ? ("needs_review" as const)
+        : ("passed" as const),
     reviewRequired: true as const,
     totalIssues: issues.length,
     issues,

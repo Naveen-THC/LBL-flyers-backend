@@ -1,4 +1,3 @@
-
 import { AppError } from "../../../shared/errors";
 
 import {
@@ -7,7 +6,6 @@ import {
 
 import {
   validateFlyerContent,
-  type FlyerContent,
 } from "../schemas/flyer-content.schema";
 
 import type {
@@ -32,10 +30,13 @@ import {
 } from "../repositories/generated-flyer-draft-version.repository";
 
 import {
-  deleteAllGeneratedFlyerAssets,
-} from "../repositories/generated-flyer-asset.repository";
+  removeAllFlyerAssets,
+  ensureFlyerAssetsFitPageCount,
+} from "../../flyer-assets/services/flyer-asset.service";
 
-async function ensureProjectExists(projectId: string): Promise<void> {
+async function ensureProjectExists(
+  projectId: string,
+): Promise<void> {
   if (!projectId?.trim()) {
     throw new AppError("Project ID is required.", 400);
   }
@@ -47,7 +48,7 @@ async function ensureProjectExists(projectId: string): Promise<void> {
   }
 }
 
-
+// Create a generated flyer draft.
 export async function saveGeneratedFlyerDraft(
   input: CreateGeneratedFlyerDraftInput,
 ) {
@@ -59,11 +60,10 @@ export async function saveGeneratedFlyerDraft(
     throw new AppError("LBL project not found.", 404);
   }
 
-  // Draft and Version 1 are created atomically in the repository.
   return draft;
 }
 
-
+// List all drafts.
 export async function listProjectFlyerDrafts(
   projectId: string,
 ) {
@@ -74,23 +74,29 @@ export async function listProjectFlyerDrafts(
   return drafts ?? [];
 }
 
+// Get one draft.
 export async function getProjectFlyerDraft(
   projectId: string,
   draftId: string,
 ) {
   await ensureProjectExists(projectId);
 
-  const draft = await getDraftRecord(projectId, draftId);
+  const draft = await getDraftRecord(
+    projectId,
+    draftId,
+  );
 
   if (!draft) {
-    throw new AppError("Generated flyer draft not found.", 404);
+    throw new AppError(
+      "Generated flyer draft not found.",
+      404,
+    );
   }
 
   return draft;
 }
 
-
-
+// Edit a generated flyer draft.
 export async function editProjectFlyerDraft(
   projectId: string,
   draftId: string,
@@ -101,7 +107,6 @@ export async function editProjectFlyerDraft(
     draftId,
   );
 
-  // Validate the new content before updating Firestore.
   const updatedContent = validateFlyerContent({
     ...existingDraft.flyerContent,
     ...updates,
@@ -109,8 +114,20 @@ export async function editProjectFlyerDraft(
     status: "draft",
   });
 
-  // The repository now saves the old version and updates
-  // the current draft inside one Firestore transaction.
+  const previousPageCount =
+    existingDraft.flyerContent.pageSettings.pageCount;
+
+  const newPageCount =
+    updatedContent.pageSettings.pageCount;
+
+  if (newPageCount < previousPageCount) {
+    await ensureFlyerAssetsFitPageCount(
+      projectId,
+      draftId,
+      newPageCount,
+    );
+  }
+
   const updatedDraft = await updateDraftRecord(
     projectId,
     draftId,
@@ -127,32 +144,34 @@ export async function editProjectFlyerDraft(
   return updatedDraft;
 }
 
-
-
+// Delete a generated flyer draft.
 export async function removeProjectFlyerDraft(
   projectId: string,
   draftId: string,
 ): Promise<void> {
   await getProjectFlyerDraft(projectId, draftId);
 
-  // Delete uploaded image files from Firebase Storage first.
-  await deleteAllGeneratedFlyerAssets(projectId, draftId);
+  // Delegate image cleanup to Flyer Assets.
+  await removeAllFlyerAssets(projectId, draftId);
 
-  // Delete the draft and its Firestore subcollections,
-  // including asset metadata and version history.
-  const deleted = await deleteDraftRecord(projectId, draftId);
+  const deleted = await deleteDraftRecord(
+    projectId,
+    draftId,
+  );
 
   if (!deleted) {
-    throw new AppError("Generated flyer draft not found.", 404);
+    throw new AppError(
+      "Generated flyer draft not found.",
+      404,
+    );
   }
 }
 
-
+// List draft versions.
 export async function listProjectFlyerDraftVersions(
   projectId: string,
   draftId: string,
 ) {
-  // Verify that the parent draft exists.
   await getProjectFlyerDraft(projectId, draftId);
 
   return getGeneratedFlyerDraftVersions(
@@ -161,12 +180,12 @@ export async function listProjectFlyerDraftVersions(
   );
 }
 
+// Get one draft version.
 export async function getProjectFlyerDraftVersion(
   projectId: string,
   draftId: string,
   versionId: string,
 ) {
-  // Verify that the parent draft exists.
   await getProjectFlyerDraft(projectId, draftId);
 
   return getGeneratedFlyerDraftVersion(
@@ -176,22 +195,20 @@ export async function getProjectFlyerDraftVersion(
   );
 }
 
+// Restore a previous draft version.
 export async function restoreProjectFlyerDraftVersion(
   projectId: string,
   draftId: string,
   versionId: string,
 ) {
-  // Verify the parent draft.
   await getProjectFlyerDraft(projectId, draftId);
 
-  // Retrieve the requested version.
   const version = await getGeneratedFlyerDraftVersion(
     projectId,
     draftId,
     versionId,
   );
 
-  // Preserve the current draft and restore the old content.
   return editProjectFlyerDraft(
     projectId,
     draftId,

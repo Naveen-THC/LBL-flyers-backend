@@ -1,3 +1,6 @@
+// ======================================================
+// 1. DOCUMENT ANALYSIS SCHEMAS
+// ======================================================
 
 export {
   documentAnalysisSchema,
@@ -8,7 +11,12 @@ export type {
   DocumentAnalysis,
 } from "./document-analysis.schema";
 
+// ======================================================
+// 2. FLYER CONTENT SCHEMAS
+// ======================================================
+
 export {
+  flyerContentBaseSchema,
   flyerContentSchema,
   validateFlyerContent,
   flyerSectionSchema,
@@ -24,6 +32,10 @@ export type {
   ContentFit,
 } from "./flyer-content.schema";
 
+// ======================================================
+// 3. CONTENT GENERATION SCHEMAS
+// ======================================================
+
 export {
   generateFlyerContentParamsSchema,
 } from "./generate-flyer-content.schema";
@@ -31,6 +43,10 @@ export {
 export type {
   GenerateFlyerContentParams,
 } from "./generate-flyer-content.schema";
+
+// ======================================================
+// 4. FLYER DRAFT SCHEMAS
+// ======================================================
 
 export {
   flyerDraftParamsSchema,
@@ -41,6 +57,10 @@ export type {
   UpdateFlyerDraftInput,
 } from "./flyer-draft.schema";
 
+// ======================================================
+// 5. SECTION REGENERATION SCHEMAS
+// ======================================================
+
 export {
   regenerateFlyerSectionParamsSchema,
   regenerateFlyerSectionBodySchema,
@@ -50,6 +70,10 @@ export type {
   RegenerateFlyerSectionBody,
 } from "./regenerate-flyer-section.schema";
 
+// ======================================================
+// 6. FLYER VERSION SCHEMAS
+// ======================================================
+
 export {
   flyerDraftVersionParamsSchema,
   flyerDraftVersionsParamsSchema,
@@ -58,16 +82,3 @@ export {
 export type {
   FlyerDraftVersionParams,
 } from "./flyer-draft-version.schema";
-
-export {
-  assignFlyerAssetPageSchema,
-} from "./flyer-asset.schema";
-
-export type {
-  AssignFlyerAssetPageInput,
-} from "./flyer-asset.schema";
-
-export {
-  flyerAssetParamsSchema,
-} from "./flyer-asset-params.schema";
-
