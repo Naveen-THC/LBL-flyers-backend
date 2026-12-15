@@ -1,7 +1,7 @@
-
 import { randomUUID } from "node:crypto";
 
 import { db, storage } from "../../../config/firebase";
+
 import { AppError } from "../../../shared/errors";
 
 import {
@@ -12,9 +12,18 @@ import type {
   AssignFlyerAssetPageInput,
 } from "../schemas/flyer-asset.schema";
 
-const projectsCollection = db.collection("lbl_projects");
+import type {
+  FlyerAssetFileInput,
+  SaveFlyerAssetOptions,
+} from "../types/image-generation.types";
 
-// Get the asset collection belonging to a generated draft.
+const projectsCollection =
+  db.collection("lbl_projects");
+
+// ======================================================
+// 1. ASSET COLLECTION
+// ======================================================
+
 const getAssetCollection = (
   projectId: string,
   draftId: string,
@@ -25,7 +34,10 @@ const getAssetCollection = (
     .doc(draftId)
     .collection("assets");
 
-// Generate a unique and safe Firebase Storage path.
+// ======================================================
+// 2. STORAGE PATH
+// ======================================================
+
 const getStoragePath = (
   projectId: string,
   draftId: string,
@@ -42,7 +54,10 @@ const getStoragePath = (
   );
 };
 
-// Validate the assigned flyer page number.
+// ======================================================
+// 3. PAGE NUMBER VALIDATION
+// ======================================================
+
 const validatePageNumber = (
   pageNumber: number | null,
   pageCount: number,
@@ -61,28 +76,57 @@ const validatePageNumber = (
   }
 };
 
-// Convert internal asset metadata into a public API response.
+// ======================================================
+// 4. PUBLIC ASSET RESPONSE
+// ======================================================
+
 const toAssetResponse = (
   projectId: string,
   draftId: string,
   data: FirebaseFirestore.DocumentData,
 ) => ({
   id: data.id,
+
   projectId,
+
   draftId,
+
   fileName: data.fileName,
+
   fileType: data.fileType,
+
   fileSize: data.fileSize,
+
   pageNumber: data.pageNumber ?? null,
+
+  // Backward compatibility for existing assets.
+
+  source:
+    data.source === "ai_generated"
+      ? "ai_generated"
+      : "user_uploaded",
+
+  generation:
+    data.source === "ai_generated"
+      ? data.generation ?? null
+      : null,
+
+  reviewRequired: true,
+
   createdAt: data.createdAt,
+
   updatedAt: data.updatedAt,
+
   downloadUrl:
     `/api/v1/ai-content/projects/${projectId}/drafts/` +
     `${draftId}/assets/${data.id}/download`,
 });
 
-// Retrieve and validate the generated draft page count.
-async function getDraftPageCount(
+// ======================================================
+// 5. GET DRAFT PAGE COUNT
+// ======================================================
+
+export async function getDraftPageCount(
   projectId: string,
   draftId: string,
 ): Promise<number> {
@@ -105,7 +149,8 @@ async function getDraftPageCount(
     !Number.isInteger(pageCount) ||
     !pageCount ||
     pageCount < 2 ||
-    pageCount > 20
+    pageCount > 20 ||
+    pageCount % 2 !== 0
   ) {
     throw new AppError(
       "The generated flyer draft has invalid page settings.",
@@ -116,13 +161,42 @@ async function getDraftPageCount(
   return pageCount;
 }
 
-// Upload an image to a generated flyer draft.
+// ======================================================
+// 6. SAVE UPLOADED OR GENERATED ASSET
+// ======================================================
+
 export async function saveGeneratedFlyerAsset(
   projectId: string,
   draftId: string,
-  file: Express.Multer.File,
+  file: FlyerAssetFileInput,
+  options: SaveFlyerAssetOptions = {},
 ) {
-  await getDraftPageCount(projectId, draftId);
+  const pageCount = await getDraftPageCount(
+    projectId,
+    draftId,
+  );
+
+  const pageNumber =
+    options.pageNumber ?? null;
+
+  validatePageNumber(
+    pageNumber,
+    pageCount,
+  );
+
+  const source = options.generation
+    ? "ai_generated"
+    : "user_uploaded";
+
+  if (
+    source === "ai_generated" &&
+    pageNumber === null
+  ) {
+    throw new AppError(
+      "AI-generated assets require a page assignment.",
+      400,
+    );
+  }
 
   const assetRef = getAssetCollection(
     projectId,
@@ -135,45 +209,82 @@ export async function saveGeneratedFlyerAsset(
     file.originalname,
   );
 
-  const storageFile = storage.file(storagePath);
-
-  await storageFile.save(file.buffer, {
-    metadata: {
-      contentType: file.mimetype,
-      metadata: {
-        projectId,
-        draftId,
-        assetId: assetRef.id,
-        originalFileName: file.originalname,
-      },
-    },
-  });
+  const storageFile =
+    storage.file(storagePath);
 
   const now = new Date().toISOString();
 
   const assetData = {
     id: assetRef.id,
+
     projectId,
+
     draftId,
+
     fileName: file.originalname,
+
     fileType: file.mimetype,
-    fileSize: file.size,
-    pageNumber: null,
+
+    fileSize: file.buffer.length,
+
+    pageNumber,
+
+    source,
+
+    generation:
+      options.generation ?? null,
+
+    reviewRequired: true,
+
     storagePath,
+
     createdAt: now,
+
     updatedAt: now,
   };
 
   try {
+    await storageFile.save(file.buffer, {
+      metadata: {
+        contentType: file.mimetype,
+
+        metadata: {
+          projectId,
+
+          draftId,
+
+          assetId: assetRef.id,
+
+          originalFileName: file.originalname,
+
+          source,
+        },
+      },
+    });
+
+    // Recheck draft existence and page assignment
+    // after the storage upload.
+
+    const latestPageCount =
+      await getDraftPageCount(
+        projectId,
+        draftId,
+      );
+
+    validatePageNumber(
+      pageNumber,
+      latestPageCount,
+    );
+
     await assetRef.create(assetData);
+
   } catch (error) {
-    // Remove the uploaded file if Firestore creation fails.
     try {
       await storageFile.delete({
         ignoreNotFound: true,
       });
     } catch {
-      // Preserve the original database error.
+      // Preserve the original error.
     }
 
     throw error;
@@ -186,12 +297,18 @@ export async function saveGeneratedFlyerAsset(
   );
 }
 
-// List all images belonging to one generated draft.
+// ======================================================
+// 7. LIST ALL ASSETS
+// ======================================================
+
 export async function getGeneratedFlyerAssets(
   projectId: string,
   draftId: string,
 ) {
-  await getDraftPageCount(projectId, draftId);
+  await getDraftPageCount(
+    projectId,
+    draftId,
+  );
 
   const snapshot = await getAssetCollection(
     projectId,
@@ -209,7 +326,10 @@ export async function getGeneratedFlyerAssets(
   );
 }
 
-// Get one image's internal metadata.
+// ======================================================
+// 8. GET ONE ASSET
+// ======================================================
+
 export async function getGeneratedFlyerAsset(
   projectId: string,
   draftId: string,
@@ -238,10 +358,38 @@ export async function getGeneratedFlyerAsset(
     return null;
   }
 
-  return snapshot.data()!;
+  const data = snapshot.data()!;
+
+  return {
+    ...data,
+
+    fileName: data.fileName,
+
+    fileType: data.fileType,
+
+    storagePath:
+      typeof data.storagePath === "string"
+        ? data.storagePath
+        : null,
+
+    source:
+      data.source === "ai_generated"
+        ? "ai_generated"
+        : "user_uploaded",
+
+    generation:
+      data.source === "ai_generated"
+        ? data.generation ?? null
+        : null,
+
+    reviewRequired: true,
+  };
 }
 
-// Assign or unassign an image to a flyer page.
+// ======================================================
+// 9. ASSIGN OR UNASSIGN ASSET
+// ======================================================
+
 export async function assignGeneratedFlyerAssetToPage(
   projectId: string,
   draftId: string,
@@ -271,10 +419,12 @@ export async function assignGeneratedFlyerAssetToPage(
 
   await assetRef.update({
     pageNumber: input.pageNumber,
+
     updatedAt: new Date().toISOString(),
   });
 
-  const updatedSnapshot = await assetRef.get();
+  const updatedSnapshot =
+    await assetRef.get();
 
   return toAssetResponse(
     projectId,
@@ -283,7 +433,10 @@ export async function assignGeneratedFlyerAssetToPage(
   );
 }
 
-// Delete one image and its Firebase Storage object.
+// ======================================================
+// 10. DELETE ONE ASSET
+// ======================================================
+
 export async function deleteGeneratedFlyerAsset(
   projectId: string,
   draftId: string,
@@ -315,7 +468,10 @@ export async function deleteGeneratedFlyerAsset(
   return true;
 }
 
-// Download one image as a Buffer.
+// ======================================================
+// 11. DOWNLOAD ASSET
+// ======================================================
+
 export async function downloadGeneratedFlyerAsset(
   projectId: string,
   draftId: string,
@@ -337,12 +493,17 @@ export async function downloadGeneratedFlyerAsset(
 
   return {
     fileName: asset.fileName,
+
     fileType: asset.fileType,
+
     buffer,
   };
 }
 
-// Remove all Storage files before deleting a generated draft.
+// ======================================================
+// 12. DELETE ALL ASSET STORAGE FILES
+// ======================================================
+
 export async function deleteAllGeneratedFlyerAssets(
   projectId: string,
   draftId: string,
@@ -365,21 +526,28 @@ export async function deleteAllGeneratedFlyerAssets(
   }
 }
 
-// Replace an existing image while preserving its asset identity.
+// ======================================================
+// 13. REPLACE EXISTING ASSET
+// ======================================================
+
 export async function replaceGeneratedFlyerAsset(
   projectId: string,
   draftId: string,
   assetId: string,
-  file: Express.Multer.File,
+  file: FlyerAssetFileInput,
 ) {
-  await getDraftPageCount(projectId, draftId);
+  await getDraftPageCount(
+    projectId,
+    draftId,
+  );
 
   const assetRef = getAssetCollection(
     projectId,
     draftId,
   ).doc(assetId);
 
-  const existingSnapshot = await assetRef.get();
+  const existingSnapshot =
+    await assetRef.get();
 
   if (!existingSnapshot.exists) {
     throw new AppError(
@@ -394,64 +562,80 @@ export async function replaceGeneratedFlyerAsset(
     file.originalname,
   );
 
-  const newStorageFile = storage.file(
-    newStoragePath,
-  );
-
-  // Upload the replacement before modifying existing metadata.
-  await newStorageFile.save(file.buffer, {
-    metadata: {
-      contentType: file.mimetype,
-      metadata: {
-        projectId,
-        draftId,
-        assetId,
-        originalFileName: file.originalname,
-      },
-    },
-  });
+  const newStorageFile =
+    storage.file(newStoragePath);
 
   let oldStoragePath: string | undefined;
 
   try {
-    // Update image metadata using a Firestore transaction.
-    await db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(
-        assetRef,
-      );
+    await newStorageFile.save(file.buffer, {
+      metadata: {
+        contentType: file.mimetype,
 
-      if (!snapshot.exists) {
-        throw new AppError(
-          "Flyer image not found.",
-          404,
-        );
-      }
+        metadata: {
+          projectId,
 
-      oldStoragePath =
-        snapshot.data()?.storagePath;
+          draftId,
 
-      transaction.update(assetRef, {
-        fileName: file.originalname,
-        fileType: file.mimetype,
-        fileSize: file.size,
-        storagePath: newStoragePath,
-        updatedAt: new Date().toISOString(),
-      });
+          assetId,
+
+          originalFileName: file.originalname,
+
+          source: "user_uploaded",
+        },
+      },
     });
+
+    await db.runTransaction(
+      async (transaction) => {
+        const snapshot =
+          await transaction.get(assetRef);
+
+        if (!snapshot.exists) {
+          throw new AppError(
+            "Flyer image not found.",
+            404,
+          );
+        }
+
+        oldStoragePath =
+          snapshot.data()?.storagePath;
+
+        transaction.update(assetRef, {
+          fileName: file.originalname,
+
+          fileType: file.mimetype,
+
+          fileSize: file.buffer.length,
+
+          storagePath: newStoragePath,
+
+          // A manually replaced image is now
+          // considered a user-uploaded asset.
+
+          source: "user_uploaded",
+
+          generation: null,
+
+          reviewRequired: true,
+
+          updatedAt: new Date().toISOString(),
+        });
+      },
+    );
+
   } catch (error) {
-    // Remove the replacement if the transaction fails.
     try {
       await newStorageFile.delete({
         ignoreNotFound: true,
       });
     } catch {
-      // Preserve the original transaction error.
+      // Preserve the original error.
     }
 
     throw error;
   }
 
-  // Remove the previous image after a successful replacement.
   if (
     oldStoragePath &&
     oldStoragePath !== newStoragePath
@@ -463,12 +647,12 @@ export async function replaceGeneratedFlyerAsset(
           ignoreNotFound: true,
         });
     } catch {
-      // The replacement succeeded.
-      // Old Storage cleanup may require a retry.
+      // Old storage cleanup may require a retry.
     }
   }
 
-  const updatedSnapshot = await assetRef.get();
+  const updatedSnapshot =
+    await assetRef.get();
 
   return toAssetResponse(
     projectId,

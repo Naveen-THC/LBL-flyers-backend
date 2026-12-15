@@ -51,6 +51,8 @@ export interface CreativeDesignRequest {
 
   variationSeed: string;
 
+  mode?: "generate" | "regenerate";
+
   availableFonts: readonly string[];
 
   previousDesignSummary?: string;

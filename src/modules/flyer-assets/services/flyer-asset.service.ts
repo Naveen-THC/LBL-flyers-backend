@@ -13,24 +13,39 @@ import {
   downloadGeneratedFlyerAsset,
 } from "../repositories/flyer-asset.repository";
 
-
 import type {
   AssignFlyerAssetPageInput,
 } from "../schemas/flyer-asset.schema";
 
+import type {
+  FlyerAssetFileInput,
+  FlyerAssetGenerationMetadata,
+} from "../types/image-generation.types";
+
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+
 const MAX_IMAGE_PIXELS = 25_000_000;
 
-const ALLOWED_IMAGE_TYPES: Record<string, string> = {
+const ALLOWED_IMAGE_TYPES: Record<
+  string,
+  string
+> = {
   "image/jpeg": "jpeg",
+
   "image/png": "png",
+
   "image/webp": "webp",
 };
 
-async function validateImage(
-  file: Express.Multer.File,
+// ======================================================
+// 1. COMMON IMAGE VALIDATION
+// ======================================================
+
+export async function validateImage(
+  file: FlyerAssetFileInput,
 ): Promise<void> {
-  const expectedFormat = ALLOWED_IMAGE_TYPES[file.mimetype];
+  const expectedFormat =
+    ALLOWED_IMAGE_TYPES[file.mimetype];
 
   if (!expectedFormat) {
     throw new AppError(
@@ -40,7 +55,10 @@ async function validateImage(
   }
 
   if (!file.buffer?.length) {
-    throw new AppError("Image file is empty.", 400);
+    throw new AppError(
+      "Image file is empty.",
+      400,
+    );
   }
 
   if (
@@ -56,10 +74,12 @@ async function validateImage(
   try {
     const image = sharp(file.buffer, {
       limitInputPixels: MAX_IMAGE_PIXELS,
+
       failOn: "warning",
     });
 
-    const metadata = await image.metadata();
+    const metadata =
+      await image.metadata();
 
     if (
       metadata.format !== expectedFormat ||
@@ -67,11 +87,13 @@ async function validateImage(
       !metadata.height ||
       (metadata.pages ?? 1) > 1
     ) {
-      throw new Error("Unsupported image.");
+      throw new Error(
+        "Unsupported image.",
+      );
     }
 
-    // Verify that the image can be decoded.
     await image.stats();
+
   } catch {
     throw new AppError(
       "Invalid, corrupted or unsupported image file.",
@@ -80,7 +102,10 @@ async function validateImage(
   }
 }
 
-// Upload multiple images.
+// ======================================================
+// 2. UPLOAD USER IMAGES
+// ======================================================
+
 export async function uploadFlyerAssets(
   projectId: string,
   draftId: string,
@@ -100,7 +125,6 @@ export async function uploadFlyerAssets(
     );
   }
 
-  // Validate all images before uploading anything.
   for (const file of files) {
     await validateImage(file);
   }
@@ -109,18 +133,19 @@ export async function uploadFlyerAssets(
 
   try {
     for (const file of files) {
-      const asset = await saveGeneratedFlyerAsset(
-        projectId,
-        draftId,
-        file,
-      );
+      const asset =
+        await saveGeneratedFlyerAsset(
+          projectId,
+          draftId,
+          file,
+        );
 
       uploaded.push(asset);
     }
 
     return uploaded;
+
   } catch (error) {
-    // Roll back images uploaded during this request.
     for (const asset of uploaded) {
       try {
         await deleteGeneratedFlyerAsset(
@@ -129,7 +154,7 @@ export async function uploadFlyerAssets(
           asset.id,
         );
       } catch {
-        // Preserve the original error.
+        // Preserve original error.
       }
     }
 
@@ -137,15 +162,49 @@ export async function uploadFlyerAssets(
   }
 }
 
-// List all draft images.
+// ======================================================
+// 3. SAVE AI-GENERATED IMAGE
+// ======================================================
+
+export async function saveAIGeneratedFlyerAsset(
+  projectId: string,
+  draftId: string,
+  pageNumber: number,
+  file: FlyerAssetFileInput,
+  generation: FlyerAssetGenerationMetadata,
+) {
+  await validateImage(file);
+
+  return saveGeneratedFlyerAsset(
+    projectId,
+    draftId,
+    file,
+    {
+      pageNumber,
+
+      generation,
+    },
+  );
+}
+
+// ======================================================
+// 4. LIST ASSETS
+// ======================================================
+
 export async function listFlyerAssets(
   projectId: string,
   draftId: string,
 ) {
-  return getGeneratedFlyerAssets(projectId, draftId);
+  return getGeneratedFlyerAssets(
+    projectId,
+    draftId,
+  );
 }
 
-// Get one image.
+// ======================================================
+// 5. GET ASSET
+// ======================================================
+
 export async function getFlyerAsset(
   projectId: string,
   draftId: string,
@@ -158,51 +217,71 @@ export async function getFlyerAsset(
   );
 
   if (!asset) {
-    throw new AppError("Flyer image not found.", 404);
+    throw new AppError(
+      "Flyer image not found.",
+      404,
+    );
   }
 
   return asset;
 }
 
-// Assign or unassign an image.
+// ======================================================
+// 6. ASSIGN ASSET TO PAGE
+// ======================================================
+
 export async function assignFlyerAssetPage(
   projectId: string,
   draftId: string,
   assetId: string,
   input: AssignFlyerAssetPageInput,
 ) {
-  const asset = await assignGeneratedFlyerAssetToPage(
-    projectId,
-    draftId,
-    assetId,
-    input,
-  );
+  const asset =
+    await assignGeneratedFlyerAssetToPage(
+      projectId,
+      draftId,
+      assetId,
+      input,
+    );
 
   if (!asset) {
-    throw new AppError("Flyer image not found.", 404);
+    throw new AppError(
+      "Flyer image not found.",
+      404,
+    );
   }
 
   return asset;
 }
 
-// Delete an image.
+// ======================================================
+// 7. REMOVE ASSET
+// ======================================================
+
 export async function removeFlyerAsset(
   projectId: string,
   draftId: string,
   assetId: string,
 ): Promise<void> {
-  const deleted = await deleteGeneratedFlyerAsset(
-    projectId,
-    draftId,
-    assetId,
-  );
+  const deleted =
+    await deleteGeneratedFlyerAsset(
+      projectId,
+      draftId,
+      assetId,
+    );
 
   if (!deleted) {
-    throw new AppError("Flyer image not found.", 404);
+    throw new AppError(
+      "Flyer image not found.",
+      404,
+    );
   }
 }
 
-// Clean up images before draft deletion.
+// ======================================================
+// 8. REMOVE ALL ASSETS
+// ======================================================
+
 export async function removeAllFlyerAssets(
   projectId: string,
   draftId: string,
@@ -213,7 +292,10 @@ export async function removeAllFlyerAssets(
   );
 }
 
-// Replace an existing image.
+// ======================================================
+// 9. REPLACE ASSET
+// ======================================================
+
 export async function replaceFlyerAsset(
   projectId: string,
   draftId: string,
@@ -230,16 +312,20 @@ export async function replaceFlyerAsset(
   );
 }
 
-// Prevent page count changes that invalidate image assignments.
+// ======================================================
+// 10. VALIDATE PAGE COUNT CHANGES
+// ======================================================
+
 export async function ensureFlyerAssetsFitPageCount(
   projectId: string,
   draftId: string,
   pageCount: number,
 ): Promise<void> {
-  const assets = await getGeneratedFlyerAssets(
-    projectId,
-    draftId,
-  );
+  const assets =
+    await getGeneratedFlyerAssets(
+      projectId,
+      draftId,
+    );
 
   const invalidAssets = assets.filter(
     (asset) =>
@@ -256,18 +342,21 @@ export async function ensureFlyerAssetsFitPageCount(
   }
 }
 
+// ======================================================
+// 11. DOWNLOAD ASSET
+// ======================================================
 
-// Download an existing flyer image for internal processing.
 export async function downloadFlyerAsset(
   projectId: string,
   draftId: string,
   assetId: string,
 ) {
-  const asset = await downloadGeneratedFlyerAsset(
-    projectId,
-    draftId,
-    assetId,
-  );
+  const asset =
+    await downloadGeneratedFlyerAsset(
+      projectId,
+      draftId,
+      assetId,
+    );
 
   if (!asset) {
     throw new AppError(
