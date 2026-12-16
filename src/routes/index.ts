@@ -12,6 +12,8 @@ import flyerAssetsRoutes from "../modules/flyer-assets/flyer-assets.routes";
 
 import templatesRoutes from "../modules/templates/templates.routes";
 
+import documentGenerationRoutes from "../modules/document-generation/document-generation.routes";
+
 const router = Router();
 
 // Dashboard routes.
@@ -48,6 +50,12 @@ router.use(
 router.use(
   "/v1/templates",
   templatesRoutes,
+);
+
+// Document Generation routes.
+router.use(
+  "/v1/document-generation",
+  documentGenerationRoutes,
 );
 
 export default router;
