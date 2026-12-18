@@ -3,6 +3,20 @@ import { z } from "zod";
 // Required non-empty text.
 const requiredTextSchema = z.string().trim().min(1);
 
+const extractedFactValueSchema = z.preprocess(
+  (value) => {
+    if (
+      typeof value === "number" &&
+      Number.isFinite(value)
+    ) {
+      return String(value);
+    }
+
+    return value;
+  },
+  requiredTextSchema,
+);
+
 // Valid extraction methods.
 const extractionMethodSchema = z.enum([
   "text",
@@ -14,7 +28,7 @@ const extractionMethodSchema = z.enum([
 // Extracted pharmaceutical facts.
 const extractedFactSchema = z.object({
   field: requiredTextSchema,
-  value: requiredTextSchema,
+  value: extractedFactValueSchema,
 
   sourceDocument: requiredTextSchema,
 

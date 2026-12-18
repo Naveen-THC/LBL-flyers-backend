@@ -1,24 +1,22 @@
-import {
-  requestTrackedOpenAIText,
-} from "../../../../integrations/openai-request.service";
+import { optimizeDocumentAnalysisInput } from "./document-input-optimizer.service";
 
-import {
-  DOCUMENT_ANALYSIS_SYSTEM_PROMPT,
-} from "../../prompts/document-analysis.prompt";
+import { requestTrackedOpenAIText } from "../../../../integrations/openai-request.service";
+
+import { DOCUMENT_ANALYSIS_SYSTEM_PROMPT } from "../../prompts/document-analysis.prompt";
 
 import {
   validateDocumentAnalysis,
   type DocumentAnalysis,
 } from "../../schemas/document-analysis.schema";
 
-import type {
-  ExtractedPdfTextItem,
-} from "../extraction/pdf-extraction.service";
+import type { ExtractedPdfTextItem } from "../extraction/pdf-extraction.service";
 
 import type {
   OcrExtractedLine,
   OcrExtractedWord,
 } from "../extraction/ocr-extraction.service";
+
+import { ZodError } from "zod";
 
 // ======================================================
 // 1. INPUT TYPES
@@ -79,23 +77,19 @@ type GenerateAnalysisResponse = (
 async function requestOpenAIResponse(
   messages: AnalysisMessage[],
 ): Promise<string | null> {
-  const response =
-    await requestTrackedOpenAIText({
-      messages,
+  const response = await requestTrackedOpenAIText({
+    messages,
 
-      purpose: "content",
+    purpose: "content",
 
-      temperature: 0,
+    temperature: 0,
 
-      context: {
-        operation: "document_analysis",
-      },
-    });
+    context: {
+      operation: "document_analysis",
+    },
+  });
 
-  return (
-    response.choices[0]?.message?.content ??
-    null
-  );
+  return response.choices[0]?.message?.content ?? null;
 }
 
 // ======================================================
@@ -105,16 +99,10 @@ async function requestOpenAIResponse(
 export async function analyzeDocuments(
   input: DocumentAnalysisInput,
 
-  generateResponse: GenerateAnalysisResponse =
-    requestOpenAIResponse,
+  generateResponse: GenerateAnalysisResponse = requestOpenAIResponse,
 ): Promise<DocumentAnalysis> {
-  if (
-    !input.documents ||
-    input.documents.length === 0
-  ) {
-    throw new Error(
-      "At least one document is required.",
-    );
+  if (!input.documents || input.documents.length === 0) {
+    throw new Error("At least one document is required.");
   }
 
   if (
@@ -122,30 +110,24 @@ export async function analyzeDocuments(
     typeof input.projectInformation !== "object" ||
     Array.isArray(input.projectInformation)
   ) {
-    throw new Error(
-      "Valid project information is required.",
-    );
+    throw new Error("Valid project information is required.");
   }
 
-  const documentContent = input.documents.map(
-    (document) => {
-      if (!document.fileName?.trim()) {
-        throw new Error(
-          "Every document must have a file name.",
-        );
-      }
+  const documentContent = input.documents.map((document) => {
+    if (!document.fileName?.trim()) {
+      throw new Error("Every document must have a file name.");
+    }
 
-      return {
-        fileName: document.fileName,
+    return {
+      fileName: document.fileName,
 
-        fileType: document.fileType,
+      fileType: document.fileType,
 
-        pages: document.pages ?? [],
+      pages: document.pages ?? [],
 
-        text: document.text ?? "",
-      };
-    },
-  );
+      text: document.text ?? "",
+    };
+  });
 
   const userInput = {
     projectInformation: input.projectInformation,
@@ -153,6 +135,43 @@ export async function analyzeDocuments(
     documents: documentContent,
   };
 
+  const optimizedInput = optimizeDocumentAnalysisInput(userInput);
+
+  const originalJson = JSON.stringify(userInput);
+
+  const optimizedJson = JSON.stringify(optimizedInput);
+
+  const originalBytes = Buffer.byteLength(originalJson, "utf8");
+
+  const optimizedBytes = Buffer.byteLength(optimizedJson, "utf8");
+const useOptimizedInput =
+  optimizedBytes < originalBytes;
+
+const selectedJson = useOptimizedInput
+  ? optimizedJson
+  : originalJson;
+
+const selectedBytes = Buffer.byteLength(
+  selectedJson,
+  "utf8",
+);
+
+console.log("AI Input Optimization:", {
+  originalBytes,
+  optimizedBytes,
+  selectedBytes,
+
+  strategy: useOptimizedInput
+    ? "optimized"
+    : "original",
+
+  reductionPercent: Number(
+    (
+      (1 - selectedBytes / originalBytes) *
+      100
+    ).toFixed(2),
+  ),
+});
   const messages: AnalysisMessage[] = [
     {
       role: "system",
@@ -162,32 +181,56 @@ export async function analyzeDocuments(
 
     {
       role: "user",
-
-      content: JSON.stringify(userInput),
+      content: selectedJson,
     },
   ];
 
-  const responseContent =
-    await generateResponse(messages);
+  const responseContent = await generateResponse(messages);
 
+  // Step 1: Verify response availability.
   if (!responseContent?.trim()) {
-    throw new Error(
-      "AI returned an empty analysis response.",
-    );
+    console.error("Document Analysis: Empty AI response.");
+
+    throw new Error("AI returned an empty analysis response.");
   }
 
+  console.log("Document Analysis: Response received.", {
+    responseLength: responseContent.length,
+  });
+
+  // Step 2: Parse JSON.
   let parsedResponse: unknown;
 
   try {
     parsedResponse = JSON.parse(responseContent);
 
+    console.log("Document Analysis: JSON parsing successful.");
   } catch {
-    throw new Error(
-      "AI returned invalid JSON.",
-    );
+    console.error("Document Analysis: Invalid JSON response.");
+
+    throw new Error("AI returned invalid JSON.");
   }
 
-  return validateDocumentAnalysis(
-    parsedResponse,
-  );
+  // Step 3: Validate response against Zod schema.
+  try {
+    const validatedAnalysis = validateDocumentAnalysis(parsedResponse);
+
+    console.log("Document Analysis: Zod validation successful.");
+
+    return validatedAnalysis;
+  } catch (error) {
+    if (error instanceof ZodError) {
+      console.error(
+        "Document Analysis Schema Validation Failed:",
+        error.issues.map((issue) => ({
+          path: issue.path.map(String).join("."),
+          code: issue.code,
+        })),
+      );
+    } else {
+      console.error("Unexpected document analysis validation error.");
+    }
+
+    throw error;
+  }
 }

@@ -1,5 +1,6 @@
 
 import { AppError } from "../../../../shared/errors";
+import { ZodError } from "zod";
 
 import {
   FLYER_CONTENT_SYSTEM_PROMPT,
@@ -117,16 +118,34 @@ export async function generateFlyerContent(
     );
   }
 
-  let flyerContent: FlyerContent;
+let flyerContent: FlyerContent;
 
-  try {
-    flyerContent = validateFlyerContent(parsedResponse);
-  } catch {
-    throw new AppError(
-      "AI returned flyer content that does not match the required page-aware structure.",
-      502,
+try {
+  flyerContent = validateFlyerContent(
+    parsedResponse,
+  );
+
+  console.log(
+    "Flyer Content: Zod validation successful.",
+  );
+
+} catch (error) {
+  if (error instanceof ZodError) {
+    console.error(
+      "FLYER CONTENT SCHEMA VALIDATION FAILED:",
+      error.issues.map((issue) => ({
+        path: issue.path.map(String).join("."),
+        code: issue.code,
+        message: issue.message,
+      })),
     );
   }
+
+  throw new AppError(
+    "AI returned flyer content that does not match the required page-aware structure.",
+    502,
+  );
+}
 
   const generatedSettings = flyerContent.pageSettings;
 

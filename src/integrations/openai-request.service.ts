@@ -33,7 +33,37 @@ export interface OpenAITextRequestInput {
 }
 
 // ======================================================
-// 2. CENTRALIZED TRACKED AI REQUEST
+// 2. MODEL TEMPERATURE COMPATIBILITY
+// ======================================================
+
+function resolveTemperatureParameters(
+  model: string,
+  temperature?: number,
+): { temperature?: number } {
+  const normalizedModel = model.trim().toLowerCase();
+
+  // GPT-6 Luna supports only the default temperature.
+  // Omit the parameter completely.
+
+  if (normalizedModel === "gpt-6-luna") {
+    return {};
+  }
+
+  // No custom temperature was requested.
+
+  if (temperature === undefined) {
+    return {};
+  }
+
+  // Preserve existing behaviour for other models.
+
+  return {
+    temperature,
+  };
+}
+
+// ======================================================
+// 3. CENTRALIZED TRACKED AI REQUEST
 // ======================================================
 
 export async function requestTrackedOpenAIText(
@@ -63,6 +93,16 @@ export async function requestTrackedOpenAIText(
   let errorCode: string | null = null;
 
   try {
+    // Resolve model-compatible request parameters.
+
+    const temperatureParameters =
+      resolveTemperatureParameters(
+        configuredModel,
+        input.temperature,
+      );
+
+    // Execute actual OpenAI request.
+
     const response =
       await client.chat.completions.create(
         {
@@ -74,17 +114,15 @@ export async function requestTrackedOpenAIText(
             type: "json_object",
           },
 
-          ...(input.temperature !== undefined
-            ? {
-                temperature: input.temperature,
-              }
-            : {}),
+          ...temperatureParameters,
         },
 
         {
           signal: input.signal,
         },
       );
+
+    // Collect provider response information.
 
     providerRequestId = response.id;
 
@@ -106,6 +144,8 @@ export async function requestTrackedOpenAIText(
     throw error;
 
   } finally {
+    // Preserve centralized AI usage tracking.
+
     await trackAIUsageSafely({
       ...input.context,
 

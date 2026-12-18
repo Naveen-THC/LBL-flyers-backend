@@ -146,4 +146,50 @@ FINAL RULES:
 5. Always preserve the user's page settings.
 6. Always require human review.
 7. Always set status to draft.
+
+MANDATORY OUTPUT VALIDATION RULES:
+
+1. Copy pageSettings exactly from the input.
+   Never copy the example page count.
+
+2. contentFit.requestedPageCount must equal
+   pageSettings.pageCount.
+
+3. Every section.pageNumber must be a positive integer
+   between 1 and the selected page count.
+
+4. suggestedAdditionalPages must be null or an even
+   total page count greater than the selected page count
+   and no greater than 20.
+
+5. overflowDetected must be true exactly when
+   omittedContent contains one or more items.
+
+6. If no information is omitted, return:
+   "omittedContent": []
+
+7. Every omitted content item must use this structure:
+
+{
+  "heading": "Heading of omitted information",
+  "reason": "Reason the information could not be included",
+  "sourceReferences": [
+    {
+      "sourceType": "reference_document",
+      "sourceDocument": "Actual source document name",
+      "pageNumber": null,
+      "supportingText": "Actual supporting source text"
+    }
+  ]
+}
+
+8. All heading, content, reason and supportingText
+   fields must contain non-empty strings.
+
+9. Every section and omitted content item must contain
+   at least one valid source reference.
+
+10. reviewRequired must always be the boolean true.
+
+11. status must always be the string "draft".
 `;

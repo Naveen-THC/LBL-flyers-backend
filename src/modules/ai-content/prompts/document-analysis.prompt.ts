@@ -172,6 +172,27 @@ Use exactly these top-level fields:
 
 EXTRACTED FACT STRUCTURE:
 
+MANDATORY EXTRACTED FACT VALUE RULES:
+
+1. The "value" field must always be a non-empty JSON string.
+2. Never return numbers, arrays, objects, booleans or null
+   as the "value" field.
+3. Preserve all original units, quantities and qualifiers
+   from the supplied source.
+4. Do not invent missing units or measurements.
+5. If information is unavailable, report it as missing or
+   uncertain rather than creating an unsupported fact.
+6. Use separate extracted facts for distinct information
+   instead of placing arrays inside the "value" field.
+7. Every conflict statement's "value" must also be a
+   non-empty JSON string.
+8. Every item in "missingInformation" must be a
+   non-empty JSON string.
+9. Confidence must be a number between 0 and 100
+   or null when unavailable.
+10. Page numbers must be positive integers or null
+    when unavailable.
+
 Each extracted fact must use:
 
 {

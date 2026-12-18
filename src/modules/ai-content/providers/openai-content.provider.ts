@@ -1,14 +1,8 @@
-import {
-  requestTrackedOpenAIText,
-} from "../../../integrations/openai-request.service";
+import { requestTrackedOpenAIText } from "../../../integrations/openai-request.service";
 
-import {
-  analyzeDocuments,
-} from "../services/analysis/document-analysis.service";
+import { analyzeDocuments } from "../services/analysis/document-analysis.service";
 
-import type {
-  AIContentProvider,
-} from "../services/ai-content-generation.service";
+import type { AIContentProvider } from "../services/ai-content-generation.service";
 
 // ======================================================
 // 1. ACTUAL OPENAI CONTENT PROVIDER
@@ -20,44 +14,42 @@ export const openaiContentProvider: AIContentProvider = {
       input,
 
       async (messages) => {
-        const response =
-          await requestTrackedOpenAIText({
-            messages,
+        const response = await requestTrackedOpenAIText({
+          messages,
 
-            purpose: "content",
+          purpose: "content",
 
-            temperature: 0,
+          temperature: 0,
 
-            context: {
-              ...context,
+          context: {
+            ...context,
 
-              operation: "document_analysis",
-            },
-          });
+            operation: "document_analysis",
+          },
+        });
 
-        return (
-          response.choices[0]?.message?.content ??
-          null
-        );
+        console.log("OpenAI Analysis Response:", {
+          model: response.model,
+          finishReason: response.choices[0]?.finish_reason,
+          hasContent: Boolean(response.choices[0]?.message?.content),
+          contentLength: response.choices[0]?.message?.content?.length ?? 0,
+        });
+        return response.choices[0]?.message?.content ?? null;
       },
     );
   },
 
   async generateResponse(messages, context) {
-    const response =
-      await requestTrackedOpenAIText({
-        messages,
+    const response = await requestTrackedOpenAIText({
+      messages,
 
-        purpose: "content",
+      purpose: "content",
 
-        context: context ?? {
-          operation: "flyer_content_generation",
-        },
-      });
+      context: context ?? {
+        operation: "flyer_content_generation",
+      },
+    });
 
-    return (
-      response.choices[0]?.message?.content ??
-      null
-    );
+    return response.choices[0]?.message?.content ?? null;
   },
 };
